@@ -1,0 +1,207 @@
+@startuml FSM_Nodo_B
+title Máquina de Estados - Nodo B (Persona Perdida)
+skinparam backgroundColor #FEFEFE
+skinparam state {
+    BackgroundColor #FFECB3
+    BorderColor #FF8F00
+    FontColor #E65100
+    StartColor #4CAF50
+    EndColor #F44336
+}
+
+[*] --> LISTENING : Power ON
+
+state LISTENING {
+    LISTENING : Escuchando por ventanas LoRa
+    LISTENING : OLED: OFF (ahorro)
+    LISTENING : LoRa: RX duty cycle
+    LISTENING : Bajo consumo
+}
+
+state ALERTING {
+    ALERTING : Alertando - todos los periféricos
+    ALERTING : OLED: ON (info búsqueda)
+    ALERTING : LED: ON (patrón)
+    ALERTING : VIB: ON
+    ALERTING : GPS: FIX activo
+    ALERTING : LoRa: RX + TX STATUS
+}
+
+state ALERTING_NO_GPS {
+    ALERTING_NO_GPS : Alertando sin posición GPS
+    ALERTING_NO_GPS : OLED: "Sin satélites"
+    ALERTING_NO_GPS : GPS: NO_FIX
+    ALERTING_NO_GPS : Envía STATUS(NO_FIX)
+}
+
+state ALERTING_NO_OLED {
+    ALERTING_NO_OLED : Alertando sin pantalla
+    ALERTING_NO_OLED : OLED: FAIL
+    ALERTING_NO_OLED : LED: Patrón intenso
+    ALERTING_NO_OLED : VIB: Continuo
+    ALERTING_NO_OLED : Envía STATUS(OLED_FAIL)
+}
+
+state ALERTING_NO_VIB {
+    ALERTING_NO_VIB : Alertando sin vibrador
+    ALERTING_NO_VIB : VIB: FAIL
+    ALERTING_NO_VIB : OLED: "Mantén visible"
+    ALERTING_NO_VIB : LED: Parpadeo intenso
+}
+
+state ALERTING_BLIND {
+    ALERTING_BLIND : Sin OLED ni LED
+    ALERTING_BLIND : Solo vibrador + sonido
+    ALERTING_BLIND : VIB: Código morse
+}
+
+state BEACON_MODE {
+    BEACON_MODE : Transmitiendo beacons RSSI
+    BEACON_MODE : LoRa: TX beacons periódicos
+    BEACON_MODE : Para navegación hot/cold
+}
+
+state WIFI_AP_MODE {
+    WIFI_AP_MODE : Wi-Fi Access Point activo
+    WIFI_AP_MODE : Wi-Fi: AP/ON
+    WIFI_AP_MODE : SSID: LORA_RESCUE_B
+    WIFI_AP_MODE : Para RSSI Wi-Fi
+}
+
+state BLE_ADV_MODE {
+    BLE_ADV_MODE : BLE Advertising activo
+    BLE_ADV_MODE : BLE: ADV/ON
+    BLE_ADV_MODE : Tipo AirTag
+}
+
+state SOS_MODE {
+    SOS_MODE : Emergencia manual activada
+    SOS_MODE : OLED: "SOS enviado"
+    SOS_MODE : LED: Rojo rápido
+    SOS_MODE : VIB: Continuo
+    SOS_MODE : LoRa: TX SOS_ALERT
+}
+
+state LOW_POWER_ALERT {
+    LOW_POWER_ALERT : Modo bajo consumo
+    LOW_POWER_ALERT : OLED: Dimmed
+    LOW_POWER_ALERT : LED: OFF (ahorro)
+    LOW_POWER_ALERT : GPS: OFF
+    LOW_POWER_ALERT : LoRa: Duty bajo
+}
+
+state CRITICAL_BATTERY {
+    CRITICAL_BATTERY : Batería crítica
+    CRITICAL_BATTERY : Último mensaje
+    CRITICAL_BATTERY : Envía última posición
+    CRITICAL_BATTERY : Enciende Wi-Fi/BLE
+}
+
+state LORA_FAIL_LOST {
+    LORA_FAIL_LOST : LoRa falló
+    LORA_FAIL_LOST : OLED: "Sin conexión"
+    LORA_FAIL_LOST : Wi-Fi: AP/ON automático
+    LORA_FAIL_LOST : BLE: ADV/ON automático
+}
+
+state MOVING_FAST {
+    MOVING_FAST : En movimiento rápido
+    MOVING_FAST : OLED: "En movimiento"
+    MOVING_FAST : GPS: Alta frecuencia
+    MOVING_FAST : LoRa: TX frecuente
+}
+
+state FOUND_A {
+    FOUND_A : Encontró a A
+    FOUND_A : OLED: "A localizado"
+    FOUND_A : Brújula: Hacia A
+    FOUND_A : LoRa: TX FOUND_TARGET
+}
+
+state MINIMAL_MODE {
+    MINIMAL_MODE : Solo LoRa funcional
+    MINIMAL_MODE : Todos periféricos: FAIL
+    MINIMAL_MODE : Solo envía coordenadas
+}
+
+state BOOT_RECOVERY {
+    BOOT_RECOVERY : Recuperación tras reinicio
+    BOOT_RECOVERY : OLED: Boot screen
+    BOOT_RECOVERY : Envía BOOT_RECOVERY
+    BOOT_RECOVERY : Reconecta con A
+}
+
+state REUNITED {
+    REUNITED : Reencuentro confirmado
+    REUNITED : OLED: "¡Reunidos!"
+    REUNITED : LED: Verde
+    REUNITED : VIB: Celebración
+}
+
+state OFF {
+    OFF : Apagado por batería
+}
+
+' Transiciones principales
+LISTENING --> ALERTING : Recibe SEARCH_START\nGPS OK
+LISTENING --> ALERTING_NO_GPS : Recibe SEARCH_START\nGPS NO_FIX
+LISTENING --> SOS_MODE : Usuario presiona\nbotón SOS
+
+ALERTING --> ALERTING_NO_GPS : GPS pierde fix
+ALERTING --> ALERTING_NO_OLED : OLED falla
+ALERTING --> ALERTING_NO_VIB : Vibrador falla
+ALERTING --> BEACON_MODE : A solicita\nmode=LORA_RSSI
+ALERTING --> WIFI_AP_MODE : A solicita\nmode=WIFI
+ALERTING --> BLE_ADV_MODE : A solicita\nmode=BLE
+ALERTING --> LOW_POWER_ALERT : Batería < 20%
+ALERTING --> MOVING_FAST : Velocidad alta\ndetectada
+ALERTING --> FOUND_A : Usuario indica\n"Encontré a A"
+ALERTING --> REUNITED : Proximidad < 10m\nREUNITE_CONFIRM
+ALERTING --> LORA_FAIL_LOST : LoRa falla
+
+ALERTING_NO_GPS --> ALERTING : GPS recupera fix
+ALERTING_NO_GPS --> BEACON_MODE : Fallback RSSI
+
+ALERTING_NO_OLED --> ALERTING_BLIND : LED también falla
+ALERTING_NO_OLED --> REUNITED : Encontrado
+
+ALERTING_NO_VIB --> REUNITED : Encontrado
+
+ALERTING_BLIND --> REUNITED : Encontrado
+
+BEACON_MODE --> ALERTING : A solicita\nvolver a normal
+BEACON_MODE --> REUNITED : Encontrado
+
+WIFI_AP_MODE --> ALERTING : Timeout Wi-Fi
+WIFI_AP_MODE --> REUNITED : Encontrado
+
+BLE_ADV_MODE --> ALERTING : Timeout BLE
+BLE_ADV_MODE --> REUNITED : Encontrado
+
+SOS_MODE --> ALERTING : A confirma\nrecepción
+SOS_MODE --> REUNITED : Encontrado
+
+LOW_POWER_ALERT --> CRITICAL_BATTERY : Batería < 5%
+LOW_POWER_ALERT --> ALERTING : Batería OK\n(carga externa)
+LOW_POWER_ALERT --> REUNITED : Encontrado
+
+CRITICAL_BATTERY --> OFF : Batería agotada
+CRITICAL_BATTERY --> ALERTING : Carga externa
+
+LORA_FAIL_LOST --> REUNITED : Encontrado por\nWi-Fi/BLE
+
+MOVING_FAST --> ALERTING : Velocidad baja
+MOVING_FAST --> REUNITED : Alcanzado
+
+FOUND_A --> REUNITED : Confirmación mutua
+
+MINIMAL_MODE --> REUNITED : A llega físicamente
+
+BOOT_RECOVERY --> ALERTING : Reconexión exitosa
+BOOT_RECOVERY --> LISTENING : Sin búsqueda activa
+
+REUNITED --> LISTENING : Fin de búsqueda
+
+OFF --> [*]
+
+@enduml

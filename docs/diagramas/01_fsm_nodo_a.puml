@@ -1,0 +1,176 @@
+@startuml FSM_Nodo_A
+title Máquina de Estados - Nodo A (Buscador)
+skinparam backgroundColor #FEFEFE
+skinparam state {
+    BackgroundColor #E3F2FD
+    BorderColor #1565C0
+    FontColor #0D47A1
+    StartColor #4CAF50
+    EndColor #F44336
+}
+
+[*] --> IDLE : Power ON
+
+state IDLE {
+    IDLE : Esperando acción del usuario
+    IDLE : OLED: UI idle o OFF
+    IDLE : LoRa: opcional (puede escuchar)
+}
+
+state SEARCHING {
+    SEARCHING : Búsqueda activa con GPS
+    SEARCHING : OLED: "Buscando B..."
+    SEARCHING : GPS: FIX activo
+    SEARCHING : LoRa: TX cmd + RX
+}
+
+state SEARCHING_RETRY {
+    SEARCHING_RETRY : Reintentando contactar B
+    SEARCHING_RETRY : OLED: "Reintentando..."
+    SEARCHING_RETRY : LoRa: TX reintentos
+    SEARCHING_RETRY : Contador: n/T_ack_max
+}
+
+state SEARCHING_NO_GPS {
+    SEARCHING_NO_GPS : Buscando sin GPS propio
+    SEARCHING_NO_GPS : OLED: "Sin GPS en A"
+    SEARCHING_NO_GPS : GPS: NO_FIX
+    SEARCHING_NO_GPS : Usa coords de B o RSSI
+}
+
+state SEARCHING_RSSI_LORA {
+    SEARCHING_RSSI_LORA : Navegación por RSSI LoRa
+    SEARCHING_RSSI_LORA : OLED: Barra señal 🔥❄️
+    SEARCHING_RSSI_LORA : LoRa: RX beacons
+    SEARCHING_RSSI_LORA : Modo hot/cold
+}
+
+state SEARCHING_RSSI_WIFI {
+    SEARCHING_RSSI_WIFI : Navegación por RSSI Wi-Fi
+    SEARCHING_RSSI_WIFI : OLED: Barra Wi-Fi
+    SEARCHING_RSSI_WIFI : Wi-Fi: SCAN activo
+    SEARCHING_RSSI_WIFI : LoRa: Control
+}
+
+state SEARCHING_BLE {
+    SEARCHING_BLE : Navegación por RSSI BLE
+    SEARCHING_BLE : OLED: hot/cold
+    SEARCHING_BLE : BLE: SCAN
+    SEARCHING_BLE : Tipo AirTag
+}
+
+state SEARCHING_BLIND {
+    SEARCHING_BLIND : Sin OLED - guía alternativa
+    SEARCHING_BLIND : OLED: FAIL
+    SEARCHING_BLIND : LED: Guía por parpadeo
+    SEARCHING_BLIND : VIB: Guía háptica
+}
+
+state SEARCHING_MULTI {
+    SEARCHING_MULTI : Buscando múltiples nodos B
+    SEARCHING_MULTI : OLED: Lista de Bs
+    SEARCHING_MULTI : LoRa: TX broadcast
+}
+
+state SIGNAL_LOST {
+    SIGNAL_LOST : Pérdida temporal de señal
+    SIGNAL_LOST : OLED: "Señal perdida"
+    SIGNAL_LOST : Muestra última posición
+    SIGNAL_LOST : LED: amarillo
+}
+
+state RECEIVING_SOS {
+    RECEIVING_SOS : Recibió SOS de B
+    RECEIVING_SOS : OLED: "¡SOS de B!"
+    RECEIVING_SOS : LED: rojo
+    RECEIVING_SOS : VIB: alerta continua
+}
+
+state TRACKING_FAST {
+    TRACKING_FAST : B en movimiento rápido
+    TRACKING_FAST : OLED: Mapa actualizado
+    TRACKING_FAST : Alta frecuencia de actualización
+}
+
+state FOUND_BY_B {
+    FOUND_BY_B : B encontró a A
+    FOUND_BY_B : OLED: "B te encontró"
+    FOUND_BY_B : LED+VIB: éxito
+}
+
+state REUNITED {
+    REUNITED : Reencuentro confirmado
+    REUNITED : OLED: "¡Reunidos!"
+    REUNITED : LED: verde
+    REUNITED : VIB: celebración
+}
+
+state B_UNREACHABLE {
+    B_UNREACHABLE : B no responde
+    B_UNREACHABLE : OLED: "No se encuentra B"
+    B_UNREACHABLE : Intentar fallbacks
+}
+
+state LORA_FAIL {
+    LORA_FAIL : LoRa de A falló
+    LORA_FAIL : OLED: "LoRa falla"
+    LORA_FAIL : Buscar por Wi-Fi/BLE directo
+}
+
+' Transiciones principales
+IDLE --> SEARCHING : Usuario presiona\n"Buscar B"
+IDLE --> SEARCHING_MULTI : Usuario selecciona\n"Buscar todos"
+
+SEARCHING --> SEARCHING_RETRY : Sin ACK de B\n[retry < max]
+SEARCHING --> B_UNREACHABLE : Sin ACK de B\n[retry >= max]
+SEARCHING --> SEARCHING_NO_GPS : GPS A falla
+SEARCHING --> SEARCHING_BLIND : OLED A falla
+SEARCHING --> SIGNAL_LOST : Sin señal\nT_signal_timeout
+SEARCHING --> RECEIVING_SOS : Recibe SOS_ALERT
+SEARCHING --> TRACKING_FAST : B en movimiento\nalta velocidad
+SEARCHING --> FOUND_BY_B : Recibe FOUND_TARGET
+SEARCHING --> REUNITED : Proximidad < 10m\nREUNITE_CONFIRM
+
+SEARCHING_RETRY --> SEARCHING : ACK recibido
+SEARCHING_RETRY --> B_UNREACHABLE : max reintentos
+
+SEARCHING_NO_GPS --> SEARCHING_RSSI_LORA : Usar RSSI LoRa
+SEARCHING_NO_GPS --> SEARCHING_RSSI_WIFI : Usar RSSI Wi-Fi
+SEARCHING_NO_GPS --> SEARCHING_BLE : Usar RSSI BLE
+
+SEARCHING_RSSI_LORA --> REUNITED : Proximidad detectada
+SEARCHING_RSSI_LORA --> SIGNAL_LOST : Pérdida de beacons
+
+SEARCHING_RSSI_WIFI --> REUNITED : Proximidad detectada
+SEARCHING_RSSI_WIFI --> SEARCHING_RSSI_LORA : Wi-Fi fuera de alcance\nfallback LoRa
+
+SEARCHING_BLE --> REUNITED : Proximidad detectada
+SEARCHING_BLE --> SEARCHING_RSSI_LORA : BLE fuera de alcance
+
+SEARCHING_BLIND --> REUNITED : Proximidad detectada
+
+SEARCHING_MULTI --> SEARCHING : Selecciona un B específico
+SEARCHING_MULTI --> REUNITED : Todos encontrados
+
+SIGNAL_LOST --> SEARCHING : Señal recuperada
+SIGNAL_LOST --> B_UNREACHABLE : Timeout total
+
+RECEIVING_SOS --> SEARCHING : Continuar búsqueda\nprioritaria
+RECEIVING_SOS --> REUNITED : Encontrado
+
+TRACKING_FAST --> SEARCHING : B se detuvo
+TRACKING_FAST --> REUNITED : Alcanzado
+
+FOUND_BY_B --> REUNITED : Confirmación mutua
+
+B_UNREACHABLE --> IDLE : Usuario cancela
+B_UNREACHABLE --> SEARCHING_RSSI_WIFI : Intentar Wi-Fi directo
+B_UNREACHABLE --> SEARCHING_BLE : Intentar BLE directo
+
+LORA_FAIL --> SEARCHING_RSSI_WIFI : Fallback Wi-Fi
+LORA_FAIL --> SEARCHING_BLE : Fallback BLE
+LORA_FAIL --> IDLE : Usuario cancela
+
+REUNITED --> IDLE : Fin de búsqueda
+
+@enduml

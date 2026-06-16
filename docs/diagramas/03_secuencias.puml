@@ -1,0 +1,466 @@
+@startuml Secuencia_Caso2_Busqueda_Exitosa
+title UC-02: Búsqueda exitosa - A encuentra a B
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceArrowThickness 2
+skinparam participantBackgroundColor #E3F2FD
+skinparam participantBorderColor #1565C0
+
+actor "Usuario A" as UserA
+participant "Nodo A\n(Buscador)" as NodoA
+participant "LoRa" as LoRa #FFE082
+participant "Nodo B\n(Perdido)" as NodoB
+actor "Usuario B" as UserB
+
+== Inicio de Búsqueda ==
+UserA -> NodoA : Presiona "Buscar B"
+activate NodoA
+NodoA -> NodoA : Estado: IDLE → SEARCHING
+NodoA -> NodoA : OLED: "Buscando B..."
+NodoA -> NodoA : GPS: Obtener fix
+
+NodoA -> LoRa : TX SEARCH_START
+LoRa -> NodoB : RX SEARCH_START
+activate NodoB
+
+== Activación de B ==
+NodoB -> NodoB : Estado: LISTENING → ALERTING
+NodoB -> NodoB : OLED: ON
+NodoB -> NodoB : LED: ON (patrón)
+NodoB -> NodoB : VIB: ON
+NodoB -> UserB : **Alerta visual/háptica**
+
+NodoB -> NodoB : GPS: Obtener fix
+NodoB -> LoRa : TX ACK(RECEIVED)
+LoRa -> NodoA : RX ACK
+
+NodoB -> LoRa : TX STATUS(FIX, lat, lon)
+LoRa -> NodoA : RX STATUS
+
+== Navegación ==
+NodoA -> NodoA : OLED: "B activado ✅"
+NodoA -> NodoA : Calcular distancia/dirección
+NodoA -> NodoA : OLED: Mostrar flecha + distancia
+NodoA -> UserA : **Guía visual**
+
+loop Cada T_update segundos
+    NodoB -> LoRa : TX STATUS(coords actualizadas)
+    LoRa -> NodoA : RX STATUS
+    NodoA -> NodoA : Actualizar distancia/dirección
+end
+
+== Reencuentro ==
+NodoA -> NodoA : Proximidad < 10m detectada
+NodoA -> LoRa : TX REUNITE_CONFIRM
+LoRa -> NodoB : RX REUNITE_CONFIRM
+
+NodoA -> NodoA : Estado: SEARCHING → REUNITED
+NodoA -> NodoA : OLED: "¡Reunidos!"
+NodoA -> NodoA : LED: Verde
+NodoA -> NodoA : VIB: Celebración
+NodoA -> UserA : **Éxito**
+
+NodoB -> NodoB : Estado: ALERTING → REUNITED
+NodoB -> NodoB : OLED: "¡Reunidos!"
+NodoB -> NodoB : LED: Verde
+NodoB -> NodoB : VIB: Celebración
+NodoB -> UserB : **Éxito**
+
+deactivate NodoA
+deactivate NodoB
+
+@enduml
+
+'==============================================================================
+
+@startuml Secuencia_Caso4_B_No_Responde
+title UC-04: B no responde - Reintentos y timeout
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceArrowThickness 2
+skinparam participantBackgroundColor #FFCDD2
+skinparam participantBorderColor #C62828
+
+actor "Usuario A" as UserA
+participant "Nodo A\n(Buscador)" as NodoA
+participant "LoRa" as LoRa #FFE082
+participant "Nodo B\n(Perdido)" as NodoB
+
+== Inicio de Búsqueda ==
+UserA -> NodoA : Presiona "Buscar B"
+activate NodoA
+NodoA -> NodoA : Estado: IDLE → SEARCHING
+NodoA -> NodoA : retry_count = 0
+
+== Intento 1 ==
+NodoA -> LoRa : TX SEARCH_START
+LoRa ->x NodoB : (Sin respuesta)
+NodoA -> NodoA : Espera T_ack_timeout
+NodoA -> NodoA : retry_count++
+NodoA -> NodoA : Estado: SEARCHING_RETRY
+NodoA -> NodoA : OLED: "Reintentando... (1/5)"
+
+== Intento 2 ==
+NodoA -> LoRa : TX SEARCH_START
+LoRa ->x NodoB : (Sin respuesta)
+NodoA -> NodoA : Espera T_ack_timeout
+NodoA -> NodoA : retry_count++
+NodoA -> NodoA : OLED: "Reintentando... (2/5)"
+
+== Intento 3 ==
+NodoA -> LoRa : TX SEARCH_START
+LoRa ->x NodoB : (Sin respuesta)
+NodoA -> NodoA : retry_count++
+NodoA -> NodoA : OLED: "Reintentando... (3/5)"
+
+== Intento 4 ==
+NodoA -> LoRa : TX SEARCH_START
+LoRa ->x NodoB : (Sin respuesta)
+NodoA -> NodoA : retry_count++
+NodoA -> NodoA : OLED: "Reintentando... (4/5)"
+
+== Intento 5 (último) ==
+NodoA -> LoRa : TX SEARCH_START
+LoRa ->x NodoB : (Sin respuesta)
+NodoA -> NodoA : retry_count++ (= max)
+
+== Timeout ==
+NodoA -> NodoA : Estado: SEARCHING_RETRY → B_UNREACHABLE
+NodoA -> NodoA : OLED: "No se encuentra B"
+NodoA -> NodoA : LED: Rojo intermitente
+NodoA -> UserA : **Fallo - opciones:**\n1. Reintentar\n2. Buscar por Wi-Fi\n3. Buscar por BLE
+
+alt Usuario elige Wi-Fi
+    UserA -> NodoA : Selecciona "Wi-Fi"
+    NodoA -> NodoA : Estado: → SEARCHING_RSSI_WIFI
+    NodoA -> NodoA : Wi-Fi: SCAN activo
+else Usuario elige BLE
+    UserA -> NodoA : Selecciona "BLE"
+    NodoA -> NodoA : Estado: → SEARCHING_BLE
+    NodoA -> NodoA : BLE: SCAN activo
+else Usuario cancela
+    UserA -> NodoA : Cancela
+    NodoA -> NodoA : Estado: → IDLE
+end
+
+deactivate NodoA
+
+@enduml
+
+'==============================================================================
+
+@startuml Secuencia_Caso7_RSSI_LoRa
+title UC-07: Búsqueda por RSSI LoRa (sin GPS)
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceArrowThickness 2
+skinparam participantBackgroundColor #C8E6C9
+skinparam participantBorderColor #388E3C
+
+actor "Usuario A" as UserA
+participant "Nodo A\n(Buscador)" as NodoA
+participant "LoRa" as LoRa #FFE082
+participant "Nodo B\n(Perdido)" as NodoB
+
+== Inicio sin GPS ==
+UserA -> NodoA : Presiona "Buscar B"
+activate NodoA
+NodoA -> NodoA : GPS: NO_FIX
+NodoA -> NodoA : OLED: "Sin GPS - Modo RSSI"
+NodoA -> NodoA : Estado: → SEARCHING_RSSI_LORA
+
+NodoA -> LoRa : TX SEARCH_START(mode=LORA_RSSI)
+LoRa -> NodoB : RX SEARCH_START
+activate NodoB
+
+NodoB -> NodoB : Estado: → BEACON_MODE
+NodoB -> LoRa : TX ACK
+LoRa -> NodoA : RX ACK
+
+== Navegación Hot/Cold ==
+loop Cada T_beacon segundos
+    NodoB -> LoRa : TX BEACON(seq_num)
+    LoRa -> NodoA : RX BEACON
+    NodoA -> NodoA : Medir RSSI, SNR
+    NodoA -> NodoA : Calcular tendencia\n(acercándose/alejándose)
+    
+    alt RSSI aumentando (acercándose)
+        NodoA -> NodoA : OLED: "🔥 Caliente"\nBarra señal alta
+        NodoA -> NodoA : VIB: Pulsos rápidos
+    else RSSI disminuyendo (alejándose)
+        NodoA -> NodoA : OLED: "❄️ Frío"\nBarra señal baja
+        NodoA -> NodoA : VIB: Pulsos lentos
+    else RSSI estable
+        NodoA -> NodoA : OLED: "→ Mantén dirección"
+    end
+    
+    NodoA -> UserA : **Feedback continuo**
+end
+
+== Proximidad detectada ==
+NodoA -> NodoA : RSSI > RSSI_THRESHOLD_NEAR
+NodoA -> NodoA : OLED: "¡Muy cerca!"
+NodoA -> NodoA : LED: Verde parpadeando
+NodoA -> NodoA : VIB: Continuo
+
+NodoA -> LoRa : TX REUNITE_CONFIRM
+LoRa -> NodoB : RX REUNITE_CONFIRM
+
+NodoA -> NodoA : Estado: → REUNITED
+NodoB -> NodoB : Estado: → REUNITED
+
+deactivate NodoA
+deactivate NodoB
+
+@enduml
+
+'==============================================================================
+
+@startuml Secuencia_Caso19_20_Bateria
+title UC-19/20: Batería baja y crítica en B
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceArrowThickness 2
+skinparam participantBackgroundColor #FFF3E0
+skinparam participantBorderColor #E65100
+
+actor "Usuario A" as UserA
+participant "Nodo A\n(Buscador)" as NodoA
+participant "LoRa" as LoRa #FFE082
+participant "Nodo B\n(Perdido)" as NodoB
+actor "Usuario B" as UserB
+
+== Búsqueda normal ==
+NodoA -> NodoA : Estado: SEARCHING
+NodoB -> NodoB : Estado: ALERTING
+NodoB -> NodoB : Batería: 25%
+
+== Batería baja (<20%) ==
+NodoB -> NodoB : Batería: 18%
+NodoB -> NodoB : Estado: → LOW_POWER_ALERT
+NodoB -> NodoB : OLED: Dimmed "Batería baja"
+NodoB -> NodoB : LED: OFF (ahorro)
+NodoB -> NodoB : GPS: OFF (ahorro)
+NodoB -> NodoB : LoRa: Duty cycle reducido
+
+NodoB -> LoRa : TX STATUS(LOW_BATTERY, 18%)
+LoRa -> NodoA : RX STATUS
+
+NodoA -> NodoA : OLED: "⚠️ B batería baja: 18%"
+NodoA -> UserA : **Alerta - urgencia aumentada**
+
+loop Actualizaciones reducidas
+    NodoB -> LoRa : TX STATUS(última_pos_conocida, battery%)
+    note right: Envía cada T_low_power\n(más largo que normal)
+    LoRa -> NodoA : RX STATUS
+end
+
+== Batería crítica (<5%) ==
+NodoB -> NodoB : Batería: 4%
+NodoB -> NodoB : Estado: → CRITICAL_BATTERY
+NodoB -> NodoB : OLED: "Apagando pronto..."
+NodoB -> UserB : **Último aviso**
+
+NodoB -> NodoB : GPS: ON (último intento fix)
+NodoB -> NodoB : Obtiene última posición
+
+NodoB -> LoRa : TX STATUS(CRITICAL, last_coords, 4%)
+LoRa -> NodoA : RX STATUS
+
+NodoA -> NodoA : OLED: "🔴 ¡B CRÍTICO! 4%"
+NodoA -> NodoA : Guardar última posición conocida
+NodoA -> UserA : **¡URGENTE!**
+
+== Fallback antes de apagar ==
+NodoB -> NodoB : Wi-Fi: AP/ON
+NodoB -> NodoB : BLE: ADV/ON
+NodoB -> NodoB : SSID: "RESCUE_B_EMERGENCY"
+
+NodoB -> LoRa : TX STATUS(SHUTTING_DOWN, wifi_on, ble_on)
+LoRa -> NodoA : RX STATUS
+
+NodoA -> NodoA : OLED: "B apagándose\nWi-Fi/BLE activos"
+NodoA -> NodoA : Cambiar a modo SCAN Wi-Fi/BLE
+
+== B se apaga ==
+NodoB -> NodoB : Estado: → OFF
+note right: Wi-Fi AP puede seguir\nactivo brevemente\n(si hay capacitor)
+
+NodoA -> NodoA : Estado: → SEARCHING_RSSI_WIFI
+NodoA -> NodoA : OLED: "Buscando Wi-Fi de B..."
+
+@enduml
+
+'==============================================================================
+
+@startuml Secuencia_Caso21_SOS
+title UC-21: Activación manual de SOS
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceArrowThickness 2
+skinparam participantBackgroundColor #FFCDD2
+skinparam participantBorderColor #D32F2F
+
+actor "Usuario B\n(en pánico)" as UserB
+participant "Nodo B\n(Perdido)" as NodoB
+participant "LoRa" as LoRa #FFE082
+participant "Nodo A\n(Buscador)" as NodoA
+actor "Usuario A" as UserA
+
+== B en espera o en búsqueda ==
+NodoB -> NodoB : Estado: LISTENING o ALERTING
+
+== Usuario B activa SOS ==
+UserB -> NodoB : **Presiona botón SOS**\n(mantener 3 seg)
+activate NodoB
+
+NodoB -> NodoB : Estado: → SOS_MODE
+NodoB -> NodoB : OLED: "¡SOS ENVIADO!"
+NodoB -> NodoB : LED: Rojo rápido
+NodoB -> NodoB : VIB: Continuo fuerte
+NodoB -> UserB : **Confirmación de envío**
+
+NodoB -> NodoB : GPS: Forzar fix
+NodoB -> NodoB : Obtiene coordenadas
+
+== Envío de alerta ==
+NodoB -> LoRa : TX SOS_ALERT(coords, battery, timestamp)
+LoRa -> NodoA : RX SOS_ALERT
+activate NodoA
+
+NodoA -> NodoA : Estado: → RECEIVING_SOS
+NodoA -> NodoA : OLED: "🆘 ¡SOS DE B!"
+NodoA -> NodoA : LED: Rojo
+NodoA -> NodoA : VIB: Alerta fuerte
+NodoA -> UserA : **¡EMERGENCIA!**
+
+NodoA -> LoRa : TX ACK(SOS_RECEIVED)
+LoRa -> NodoB : RX ACK
+
+NodoB -> NodoB : OLED: "SOS recibido por A ✓"
+
+== Búsqueda prioritaria ==
+NodoA -> NodoA : Estado: → SEARCHING (prioridad alta)
+NodoA -> NodoA : OLED: Mostrar coords de B\n+ "EMERGENCIA"
+
+loop Beacons SOS
+    NodoB -> LoRa : TX SOS_BEACON(coords)
+    note right: Frecuencia más alta\nque beacons normales
+    LoRa -> NodoA : RX SOS_BEACON
+    NodoA -> NodoA : Actualizar posición\n+ RSSI para proximidad
+end
+
+== Llegada y cancelación ==
+UserA -> UserB : **Encuentro físico**
+
+UserA -> NodoA : Confirma llegada
+NodoA -> LoRa : TX SOS_CANCEL
+LoRa -> NodoB : RX SOS_CANCEL
+
+NodoB -> NodoB : Estado: → REUNITED
+NodoB -> NodoB : OLED: "Ayuda llegó ✓"
+NodoB -> NodoB : LED: Verde
+NodoB -> NodoB : VIB: OFF
+
+NodoA -> NodoA : Estado: → REUNITED
+deactivate NodoA
+deactivate NodoB
+
+@enduml
+
+'==============================================================================
+
+@startuml Secuencia_Caso11_13_OLED_Fail
+title UC-11/13: Fallo de OLED - Guía alternativa
+
+skinparam backgroundColor #FEFEFE
+skinparam sequenceArrowThickness 2
+skinparam participantBackgroundColor #E1BEE7
+skinparam participantBorderColor #7B1FA2
+
+actor "Usuario A" as UserA
+participant "Nodo A\n(Buscador)" as NodoA
+participant "LoRa" as LoRa #FFE082
+participant "Nodo B\n(Perdido)" as NodoB
+
+== Búsqueda normal ==
+NodoA -> NodoA : Estado: SEARCHING
+NodoA -> NodoA : OLED: Funcionando
+NodoB -> NodoB : Estado: ALERTING
+
+== OLED de A falla ==
+NodoA -> NodoA : OLED: FAIL detectado
+NodoA -> NodoA : Estado: → SEARCHING_BLIND
+NodoA -> UserA : **Sin pantalla**
+
+== Activar guía alternativa ==
+NodoA -> NodoA : LED: Modo guía activo
+NodoA -> NodoA : VIB: Modo háptico activo
+
+note over NodoA
+  **Código LED de distancia:**
+  - Parpadeo muy rápido = muy cerca (<20m)
+  - Parpadeo rápido = cerca (<50m)
+  - Parpadeo lento = lejos (>50m)
+  - Apagado = señal perdida
+end note
+
+note over NodoA
+  **Código vibrador de dirección:**
+  - 1 pulso = girar izquierda
+  - 2 pulsos = seguir recto
+  - 3 pulsos = girar derecha
+  - Continuo = llegando
+end note
+
+== Navegación ciega ==
+loop Cada actualización de B
+    NodoB -> LoRa : TX STATUS(coords)
+    LoRa -> NodoA : RX STATUS
+    
+    NodoA -> NodoA : Calcular distancia
+    alt Distancia < 20m
+        NodoA -> NodoA : LED: ████░░░░ (muy rápido)
+    else Distancia < 50m
+        NodoA -> NodoA : LED: ██░░██░░ (rápido)
+    else Distancia > 50m
+        NodoA -> NodoA : LED: █░░░░█░░ (lento)
+    end
+    
+    NodoA -> NodoA : Calcular dirección (brújula)
+    alt Girar izquierda
+        NodoA -> NodoA : VIB: •
+    else Seguir recto
+        NodoA -> NodoA : VIB: • •
+    else Girar derecha
+        NodoA -> NodoA : VIB: • • •
+    end
+    
+    NodoA -> UserA : **Feedback LED + VIB**
+end
+
+== Si también falla OLED de B (Caso 13) ==
+NodoB -> NodoB : OLED: FAIL
+NodoB -> LoRa : TX STATUS(OLED_FAIL)
+LoRa -> NodoA : RX STATUS
+
+NodoB -> NodoB : Estado: → ALERTING_BLIND
+NodoB -> NodoB : LED: Código morse continuo
+NodoB -> NodoB : VIB: Patrón reconocible
+
+note over NodoB
+  **Código morse B:**
+  - ••• --- ••• (SOS)
+  - Repetir cada 10 seg
+end note
+
+== Reencuentro ==
+NodoA -> NodoA : Distancia < 5m
+NodoA -> NodoA : LED: Verde fijo
+NodoA -> NodoA : VIB: Continuo
+NodoA -> NodoA : Estado: → REUNITED
+
+NodoB -> NodoB : Estado: → REUNITED
+NodoB -> NodoB : VIB: Celebración
+
+@enduml
